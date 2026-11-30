@@ -11,6 +11,7 @@ This repository is public. Customers read the source to audit the tool, and they
 | `main.go`, `cmd/` | The command tree: the settings, the output and the call of the upload |
 | `cube/` | The collector: the Cube REST client, the token sources and `Collect` |
 | `cube/cubemeta/` | The reader of the `/v1/meta` response and of the model export, and the merge of the two |
+| `cube/modelfiles/` | The reader of the model files: which file declares each cube and each view |
 | `cube/cubetest/` | A test server that replays a recorded Cube deployment |
 | `internal/quality/` | The upload client for the Coalesce Quality API |
 | `internal/gitcontext/` | The reader of the git repository: the variables of a CI system and the git checkout |
@@ -33,7 +34,7 @@ go vet ./...
 The package `github.com/getsynq/synq-cube/cube` has two callers: this tool and the Coalesce Quality backend. The two callers send the same snapshot.
 
 - Put each change of what a snapshot holds in `cube/`, never in `cmd/`.
-- Keep the exported API of `cube/` stable: `Client`, `NewClient`, `NewStaticTokenSource`, `NewAPISecretTokenSource`, `NewCloudTokenSource`, `Collect`, `Describe`, `Options`, `Report`, `Snapshot`, `GeneratedSQL`, `GeneratedSQLMember`, `MemberError`, `GitContext`, `DataSource`, `DataSourcesFromEnv`, `ParseDataSource`, `Filter`, `Filter.Apply`, `FilterReport`, `LeftOut`, `ErrNothingLeft`, `CollectVariant`, `Variant`, `VariantReport`, `ValidateVariantLabel`, `ErrVariantModelExport`, `cubemeta` and `cubetest.NewServer`. If you must change a signature, say so in the pull request.
+- Keep the exported API of `cube/` stable: `Client`, `NewClient`, `NewStaticTokenSource`, `NewAPISecretTokenSource`, `NewCloudTokenSource`, `Collect`, `Describe`, `Options`, `Report`, `Snapshot`, `GeneratedSQL`, `GeneratedSQLMember`, `MemberError`, `GitContext`, `DataSource`, `DataSourcesFromEnv`, `ParseDataSource`, `Filter`, `Filter.Apply`, `FilterReport`, `LeftOut`, `ErrNothingLeft`, `CollectVariant`, `Variant`, `VariantReport`, `ValidateVariantLabel`, `ErrVariantModelExport`, `cubemeta`, `modelfiles` and `cubetest.NewServer`. If you must change a signature, say so in the pull request.
 - Do not import `github.com/spf13/cobra` or a package under `internal/` from `cube/`.
 - Do not read environment variables in `cube/`. The caller gives each setting as a parameter.
 - Keep the dependencies of `cube/` small: the standard library, `github.com/golang-jwt/jwt/v5`, `golang.org/x/sync` and, in tests, `github.com/stretchr/testify`.
@@ -102,6 +103,15 @@ A Cube deployment can compile another data model for each security context (`con
 - The variant reads the model export only if the snapshot has one. If the snapshot has one and the request fails, `CollectVariant` fails (`ErrVariantModelExport`). Without the model export, each private cube of the variant would look equal, and Coalesce Quality would remove its entity.
 - The filter of the options applies to the variant by the rules of `Collect`. The model export cannot be filtered. If the snapshot has a model export and the filter removes a part of the variant, also one that only the model export of the variant has, `CollectVariant` fails (`ErrVariantModelExport`).
 - The label goes into the path of an entity in Coalesce Quality. `ValidateVariantLabel` allows letters, digits, `_` and `-`, at most 50 characters. Do not allow `@`, `/` or a space.
+
+### The model files
+
+The model export of Cube Cloud gives a cube or a view no file name. `cube/modelfiles` finds the model file that declares each name. Coalesce Quality uses the same package on the files of a git integration, so the two find the same file.
+
+- `modelfiles.Read` takes an `fs.FS` whose root is the directory of the data model. A path in it is then the file name that Cube gives. `FromContents` takes files that the caller already read.
+- The package reads the text of `.yml`, `.yaml` and `.js` files. It does not render Jinja, and it does not run JavaScript or Python. Do not add a template engine: a data model can call the Python of `globals.py`.
+- A file declares a name with the `name` key of an item of a top level `cubes` or `views` list, or with a `cube('name')` or `view('name')` call. A quoted text in a Jinja expression at the indent of the items is a macro argument. A declaration wins over a macro argument.
+- If two files declare one name, the name has no file (`Ambiguous`). Do not choose one of the files.
 
 ### The data sources
 
