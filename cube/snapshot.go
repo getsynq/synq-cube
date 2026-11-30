@@ -42,6 +42,11 @@ type Snapshot struct {
 	// SecurityContextLabel is a name for the security context of the token. Empty means that
 	// the caller did not give it.
 	SecurityContextLabel string
+	// FileNames has the model file of each cube and view that DataModel gives no file name, by
+	// its name, relative to the directory of ModelPath. AddFileNames fills it from the model files
+	// of a checkout. Collect never sets it. Nil means that no file name is known. Filter.Apply
+	// keeps only the names that the snapshot still has.
+	FileNames map[string]string
 }
 
 // UsedDataSources returns the names of the data sources that the entries of GeneratedSQL use,

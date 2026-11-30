@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/getsynq/synq-cube/cube"
+	"github.com/getsynq/synq-cube/cube/modelfiles"
 	"github.com/getsynq/synq-cube/internal/gitcontext"
 	"github.com/getsynq/synq-cube/internal/quality"
 	"github.com/getsynq/synq-cube/internal/region"
@@ -47,6 +49,7 @@ const (
 	envCubeGitBranch            = "CUBE_GIT_BRANCH"
 	envCubeGitCommit            = "CUBE_GIT_COMMIT"
 	envCubeModelPath            = "CUBE_MODEL_PATH"
+	envCubeModelDir             = "CUBE_MODEL_DIR"
 	envCubeNoGitContext         = "CUBE_NO_GIT_CONTEXT"
 )
 
@@ -65,6 +68,7 @@ const (
 	flagGitBranch            = "git-branch"
 	flagGitCommit            = "git-commit"
 	flagModelPath            = "model-path"
+	flagModelDir             = "model-dir"
 	flagNoGitContext         = "no-git-context"
 )
 
@@ -96,6 +100,7 @@ type uploadFlags struct {
 	gitBranch              string
 	gitCommit              string
 	modelPath              string
+	modelDir               string
 	noGitContext           bool
 	requestTimeout         time.Duration
 	include                []string
@@ -216,6 +221,10 @@ Git repository:
 		"Path of the directory of the data model in the git repository. Use . for the root of the repository. "+
 			"The default is model, if the git checkout has that directory (or $"+
 			envCubeModelPath+")")
+	f.StringVar(&flags.modelDir, flagModelDir, "",
+		"Local directory of the model files, to find the file of each cube and view that the Cube Cloud model export gives no file name. "+
+			"The default is the directory of --model-path in the git checkout. With --input the command reads it only if it is set (or $"+
+			envCubeModelDir+")")
 	f.BoolVar(&flags.noGitContext, flagNoGitContext, false,
 		"Do not read the git repository from the variables of a CI system and from the git checkout (or $"+envCubeNoGitContext+")")
 	f.DurationVar(&flags.requestTimeout, "request-timeout", cube.DefaultRequestTimeout, "Time limit of one request to Cube")
@@ -293,6 +302,10 @@ func runUpload(ctx context.Context, deps Deps, deployment *region.Flags, flags *
 	if err != nil {
 		return err
 	}
+	explicitModelDir, err := newModelDir(deps, flags)
+	if err != nil {
+		return err
+	}
 
 	// The two sources of a snapshot. Each fails here for a wrong setting, before the connection
 	// to Coalesce Quality.
@@ -346,6 +359,19 @@ func runUpload(ctx context.Context, deps Deps, deployment *region.Flags, flags *
 		})
 		if err != nil {
 			return fmt.Errorf("cannot read the data model: %w", err)
+		}
+	}
+	// After the filter: a cube or a view that the filter left out gets no file name.
+	modelDir, warnings := findModelDir(ctx, deps, explicitModelDir, git, snapshot, fromFile)
+	report.Warnings = append(report.Warnings, warnings...)
+	if modelDir.dir != "" {
+		fmt.Fprintf(deps.Stdout, "Model directory: %s (%s)\n", modelDir.dir, modelDir.origin)
+		fileReport, err := cube.AddFileNames(snapshot, os.DirFS(modelDir.dir))
+		if err != nil {
+			// The snapshot is complete without the file names, so the upload goes on.
+			report.Warnings = append(report.Warnings, fmt.Sprintf("cannot read the model files of %s: %v", modelDir.dir, err))
+		} else {
+			printFileNames(deps, fileReport, modelDir.dir)
 		}
 	}
 	printReport(deps, report, filter, fromFile)
@@ -758,6 +784,114 @@ func newGitSettings(ctx context.Context, deps Deps, flags *uploadFlags, changed 
 		settings.modelPath = &modelPath
 	}
 	return settings, nil
+}
+
+// maxListedFiles caps the files that the command lists to find the directory of the data model.
+const maxListedFiles = 100000
+
+// newModelDir returns the directory of --model-dir, or an empty text if it is not set. It fails
+// for a setting that is not a directory, before the command reads Cube.
+func newModelDir(deps Deps, flags *uploadFlags) (string, error) {
+	text := valueOrEnv(flags.modelDir, envCubeModelDir)
+	if text == "" {
+		return "", nil
+	}
+	dir := text
+	if !filepath.IsAbs(dir) && deps.WorkDir != "" {
+		dir = filepath.Join(deps.WorkDir, dir)
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("--%s %s is not a directory", flagModelDir, text)
+	}
+	return dir, nil
+}
+
+// modelDirectory is the local directory of the model files, and how the command found it.
+type modelDirectory struct {
+	// dir is the directory. Empty means that the command reads no model file.
+	dir string
+	// origin says how the command found it, for the output.
+	origin string
+}
+
+// findModelDir finds the local directory of the model files. --model-dir wins. Else the command
+// lists the model files of the git checkout, or of the working directory with no checkout, and
+// finds the directory that has each file name that Cube gives the public cubes and views
+// (modelfiles.Directory). In a git checkout, the directory it finds is also the model path of the
+// snapshot, if no setting gave one. If the file names find no directory, it is the directory of the
+// model path in the checkout. With --input only --model-dir counts.
+func findModelDir(ctx context.Context, deps Deps, explicit string, git *gitSettings, snapshot *cube.Snapshot, fromFile bool) (modelDirectory, []string) {
+	if explicit != "" {
+		return modelDirectory{dir: explicit, origin: "--" + flagModelDir}, nil
+	}
+	if fromFile {
+		return modelDirectory{}, nil
+	}
+	root := gitcontext.CheckoutRoot(ctx, deps.WorkDir)
+	base := root
+	if base == "" {
+		base = deps.WorkDir
+		if base == "" {
+			base = "."
+		}
+	}
+	if git.modelPathSet {
+		return existingDir(filepath.Join(base, filepath.FromSlash(*git.modelPath)), "--"+flagModelPath), nil
+	}
+
+	var warnings []string
+	if names, err := snapshot.FileNamesOfDataModel(); err == nil && len(names) > 0 {
+		paths, complete, err := modelfiles.ListFiles(os.DirFS(base), maxListedFiles)
+		switch {
+		case err != nil:
+			warnings = append(warnings, fmt.Sprintf("cannot list the files of %s to find the directory of the data model: %v", base, err))
+		case !complete:
+			warnings = append(warnings, fmt.Sprintf("%s has more than %d model files, so the command did not look for the directory of the data model in it", base, maxListedFiles))
+		default:
+			if found, ok := modelfiles.Directory(paths, names, ""); ok {
+				if root != "" {
+					// The directory is a path in the repository, so it is the model path too.
+					snapshot.ModelPath = &found
+				}
+				return modelDirectory{dir: filepath.Join(base, filepath.FromSlash(found)), origin: "found from the file names of Cube"}, warnings
+			}
+		}
+	}
+	if git.modelPath != nil {
+		return existingDir(filepath.Join(base, filepath.FromSlash(*git.modelPath)), "the model path"), warnings
+	}
+	return modelDirectory{}, warnings
+}
+
+// existingDir returns the directory if it exists, and no directory if it does not.
+func existingDir(dir, origin string) modelDirectory {
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return modelDirectory{}
+	}
+	return modelDirectory{dir: dir, origin: origin}
+}
+
+// printFileNames prints how many cubes and views with no file name got their model file.
+func printFileNames(deps Deps, report cube.FileNamesReport, dir string) {
+	if report.Wanted == 0 {
+		return
+	}
+	fmt.Fprintf(deps.Stdout, "Files of the private cubes and views: %d of %d found in %d model files of %s\n",
+		report.Found, report.Wanted, report.ModelFiles, dir)
+	if len(report.NotFound) > 0 {
+		fmt.Fprintf(deps.Stdout, "No model file declares: %s\n", namesOf(report.NotFound))
+	}
+	if len(report.Ambiguous) > 0 {
+		fmt.Fprintf(deps.Stdout, "More than one model file declares: %s\n", namesOf(report.Ambiguous))
+	}
+}
+
+// namesOf joins names for the output, with at most maxPrintedWarnings of them.
+func namesOf(names []string) string {
+	if len(names) <= maxPrintedWarnings {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:maxPrintedWarnings], ", "), len(names)-maxPrintedWarnings)
 }
 
 // applyTo puts the settings on a snapshot from a file. A value of the file stays if no setting

@@ -93,6 +93,16 @@ func NewRequest(snapshot *cube.Snapshot, uploaderVersion string, uploaderBuildTi
 	if snapshot.SecurityContextLabel != "" {
 		request.SecurityContextLabel = &snapshot.SecurityContextLabel
 	}
+	for name, file := range snapshot.FileNames {
+		// The rules of the message refuse an empty name or file name.
+		if name == "" || file == "" {
+			continue
+		}
+		if request.FileNames == nil {
+			request.FileNames = map[string]string{}
+		}
+		request.FileNames[name] = file
+	}
 	return request
 }
 
@@ -154,6 +164,12 @@ func NewSnapshot(request *ingestcubev1.IngestSnapshotRequest) *cube.Snapshot {
 	}
 	if git := request.GetGitContext(); git != nil {
 		snapshot.Git = &cube.GitContext{CloneURL: git.GetCloneUrl(), Branch: git.GetBranch(), CommitSHA: git.GetCommitSha()}
+	}
+	if len(request.GetFileNames()) > 0 {
+		snapshot.FileNames = make(map[string]string, len(request.GetFileNames()))
+		for name, file := range request.GetFileNames() {
+			snapshot.FileNames[name] = file
+		}
 	}
 	return snapshot
 }

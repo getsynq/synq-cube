@@ -127,6 +127,27 @@ type checkout struct {
 	modelPath string
 }
 
+// CheckoutRoot returns the root directory of the git checkout that holds dir, with the git binary.
+// dir empty means the working directory. It returns an empty text if the binary is absent, if dir
+// is in no checkout or if the call fails.
+func CheckoutRoot(ctx context.Context, dir string) string {
+	binary, err := exec.LookPath("git")
+	if err != nil {
+		return ""
+	}
+	callCtx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	command := exec.CommandContext(callCtx, binary, "rev-parse", "--show-toplevel")
+	command.Dir = dir
+	// The binary must never wait for a person.
+	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	out, err := command.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // readCheckout reads the repository of the checkout that holds dir, with the git binary.
 func readCheckout(ctx context.Context, dir string) checkout {
 	binary, err := exec.LookPath("git")

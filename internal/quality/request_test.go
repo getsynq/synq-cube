@@ -69,6 +69,7 @@ func TestNewRequestMapsEachField(t *testing.T) {
 		CollectedAt:          collectedAt,
 		CubeVersion:          "1.8.30",
 		SecurityContextLabel: "full-read",
+		FileNames:            map[string]string{"audit": "cubes/audit.yml"},
 	}
 	requireEachFieldSet(t, snapshot)
 	requireEachFieldSet(t, snapshot.GeneratedSQL[0])
@@ -79,7 +80,9 @@ func TestNewRequestMapsEachField(t *testing.T) {
 
 	request := NewRequest(&snapshot, "0.1.0", "2026-03-01T00:00:00Z")
 
-	requireEachFieldPopulated(t, request.ProtoReflect())
+	// The uploader does not collect the variants of a security context.
+	requireEachFieldPopulated(t, request.ProtoReflect(), "variants")
+	require.Equal(t, map[string]string{"audit": "cubes/audit.yml"}, request.GetFileNames())
 	require.Equal(t, snapshot.DataModel, request.GetDataModel())
 	require.Equal(t, snapshot.ModelExport, request.GetModelExport())
 	require.Equal(t, collectedAt, request.GetCollectedAt().AsTime())
@@ -238,6 +241,11 @@ func TestNewSnapshotIsTheReverseOfNewRequest(t *testing.T) {
 		"only the required fields": {
 			DataModel:   []byte(`{"cubes":[]}`),
 			CollectedAt: time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC),
+		},
+		"the model files of private cubes": {
+			DataModel:   []byte(`{"cubes":[]}`),
+			CollectedAt: time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC),
+			FileNames:   map[string]string{"audit": "cubes/audit.yml", "events_internal": "views/customer_360.yml"},
 		},
 	} {
 		request := NewRequest(&snapshot, "0.1.0", "2026-03-01T00:00:00Z")
