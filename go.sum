@@ -1,9 +1,9 @@
 buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260709200747-435963d16310.2 h1:efCr041QT0K78zp/3wOhCdOmNSvDzLhhueu03hGS3bw=
 buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260709200747-435963d16310.2/go.mod h1:TCt1lluMFnctISJXvkIQ4x3ABrPuUKCWKyjKdkJNBpw=
-buf.build/gen/go/getsynq/api/grpc/go v1.6.2-20261125172845-f4fe6d4c01a0.1 h1:WXD7qLdhws/JqiUTsDC2S3vW7TOVi4bIrZXEOxBTORg=
-buf.build/gen/go/getsynq/api/grpc/go v1.6.2-20261125172845-f4fe6d4c01a0.1/go.mod h1:RW412VUledASvMw/PJnhesMgOqKTWU60fq6Rxb2+EsI=
-buf.build/gen/go/getsynq/api/protocolbuffers/go v1.36.12-20261125172845-f4fe6d4c01a0.2 h1:Zs6f9BPFPimeyyle2MIhoE3u0WqFLZkaSiEqEShCzgw=
-buf.build/gen/go/getsynq/api/protocolbuffers/go v1.36.12-20261125172845-f4fe6d4c01a0.2/go.mod h1:Oe7WFt9HlHgUiT5nNLKLcf0kiiJSOyXMCAiQzds2e88=
+buf.build/gen/go/getsynq/api/grpc/go v1.6.2-20261130231007-01806c5c4d62.1 h1:6Y26PKpS8N1CE4VW3A0QlLMNvZj78a1qdspxo1QynyY=
+buf.build/gen/go/getsynq/api/grpc/go v1.6.2-20261130231007-01806c5c4d62.1/go.mod h1:sK+89h+SCGEu0OBVQUnONMMh2q9TCDuPHTqBmVQjGyk=
+buf.build/gen/go/getsynq/api/protocolbuffers/go v1.36.12-20261130231007-01806c5c4d62.2 h1:UI1vAIZm3aHFNU2WM2bkG/nzc5nfH9vlDKh3RunW0mw=
+buf.build/gen/go/getsynq/api/protocolbuffers/go v1.36.12-20261130231007-01806c5c4d62.2/go.mod h1:Oe7WFt9HlHgUiT5nNLKLcf0kiiJSOyXMCAiQzds2e88=
 buf.build/go/protovalidate v1.3.0 h1:8ITcnZGkAHx6TyhZvro+iET/AyqU8gEWQJK2WsT62ms=
 buf.build/go/protovalidate v1.3.0/go.mod h1:82s5g+rFRj1CZPiLv6OTA31jBu2fpq7mLXHwa9mZfEs=
 cel.dev/expr v0.25.2 h1:K6j46C81hXtZQfuX60cVWQFBJahKSE2gfRbNuvr5bFs=
