@@ -698,6 +698,8 @@ type gitSettings struct {
 	modelPath *string
 	// modelPathSet is true if a setting gave modelPath.
 	modelPathSet bool
+	// noCheckout is true if --no-git-context tells the command not to read the git checkout.
+	noCheckout bool
 }
 
 // cleanModelPath returns a path from the root of the repository with `/` between the parts.
@@ -758,6 +760,7 @@ func newGitSettings(ctx context.Context, deps Deps, flags *uploadFlags, changed 
 		if branch != "" || commit != "" {
 			return nil, fmt.Errorf("--%s and --%s need --%s", flagGitBranch, flagGitCommit, flagGitURL)
 		}
+		settings.noCheckout = true
 		return settings, nil
 	}
 	environ := deps.Environ
@@ -819,7 +822,8 @@ type modelDirectory struct {
 // finds the directory that has each file name that Cube gives the public cubes and views
 // (modelfiles.Directory). In a git checkout, the directory it finds is also the model path of the
 // snapshot, if no setting gave one. If the file names find no directory, it is the directory of the
-// model path in the checkout. With --input only --model-dir counts.
+// model path in the checkout. With --no-git-context the command does not read the checkout, so it
+// lists the working directory and sets no model path. With --input only --model-dir counts.
 func findModelDir(ctx context.Context, deps Deps, explicit string, git *gitSettings, snapshot *cube.Snapshot, fromFile bool) (modelDirectory, []string) {
 	if explicit != "" {
 		return modelDirectory{dir: explicit, origin: "--" + flagModelDir}, nil
@@ -827,7 +831,10 @@ func findModelDir(ctx context.Context, deps Deps, explicit string, git *gitSetti
 	if fromFile {
 		return modelDirectory{}, nil
 	}
-	root := gitcontext.CheckoutRoot(ctx, deps.WorkDir)
+	root := ""
+	if !git.noCheckout {
+		root = gitcontext.CheckoutRoot(ctx, deps.WorkDir)
+	}
 	base := root
 	if base == "" {
 		base = deps.WorkDir

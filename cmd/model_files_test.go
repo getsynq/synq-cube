@@ -124,6 +124,22 @@ func (s *UploadSuite) TestTheModelPathOfTheSettingsWins() {
 	s.NotContains(s.stdout.String(), "found from the file names of Cube")
 }
 
+// --no-git-context reads nothing from the checkout: the command finds the model files under the
+// working directory, and the snapshot has no model path.
+func (s *UploadSuite) TestNoGitContextSendsNoModelPathFromTheCheckout() {
+	s.gitInit()
+	for _, name := range recordedFileNames {
+		s.writeFiles(s.workDir, "semantic/model/"+name)
+	}
+	s.setCollection()
+	output := filepath.Join(s.T().TempDir(), "snapshot.json")
+
+	s.Require().NoError(s.run("upload", "--dry-run", "--output", output, "--no-git-context"))
+
+	s.Nil(s.readSnapshotFile(output).ModelPath)
+	s.Contains(s.stdout.String(), "Model directory: "+filepath.Join(s.workDir, "semantic", "model")+" (found from the file names of Cube)\n")
+}
+
 // With no git checkout the command still finds the model files, but it knows no model path.
 func (s *UploadSuite) TestWithNoCheckoutTheModelFilesAreFoundAndNoModelPathIsSent() {
 	for _, name := range recordedFileNames {
