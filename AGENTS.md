@@ -112,6 +112,7 @@ The model export of Cube Cloud gives a cube or a view no file name. `cube/modelf
 - The package reads the text of `.yml`, `.yaml` and `.js` files. It does not render Jinja, and it does not run JavaScript or Python. Do not add a template engine: a data model can call the Python of `globals.py`.
 - A file declares a name with the `name` key of an item of a top level `cubes` or `views` list, or with a `cube('name')` or `view('name')` call. A quoted text in a Jinja expression at the indent of the items is a macro argument. A declaration wins over a macro argument.
 - If two files declare one name, the name has no file (`Ambiguous`). Do not choose one of the files.
+- `modelfiles.Directory` finds the directory of the data model: the one directory that has each file name that Cube gives the public cubes and views. If more than one has them, `model` wins. With no file name it finds nothing, as the directory is then a guess.
 
 ### The data sources
 
