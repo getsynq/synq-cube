@@ -115,6 +115,7 @@ The model export of Cube Cloud gives a cube or a view no file name. `cube/modelf
 - `modelfiles.Directory` finds the directory of the data model: the one directory that has each file name that Cube gives the public cubes and views. If more than one has them, `model` wins. With no file name it finds nothing, as the directory is then a guess.
 - `cube.AddFileNames` puts the files of the cubes and the views with no file name in `Snapshot.FileNames` (the field `file_names` of the message). Collect never sets it. The command calls it after the filter, so a cube that the filter removes gets no file name. `Filter.Apply` keeps only the names that the snapshot still has.
 - The tool sends the file names only, never the content of a model file.
+- With no `--model-dir`, `findModelDir` in `cmd/upload.go` lists the model files of the checkout (`modelfiles.ListFiles`) and finds the directory with `modelfiles.Directory`. In a checkout, that directory is the model path of the snapshot, unless `--model-path` is set. The `model` directory that `gitcontext` sees is only the fallback.
 
 ### The data sources
 

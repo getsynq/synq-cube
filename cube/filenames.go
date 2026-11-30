@@ -71,6 +71,25 @@ func (s *Snapshot) NamesWithoutFile() ([]string, error) {
 	return names, nil
 }
 
+// FileNamesOfDataModel lists the file names that Cube gives the cubes and the views of DataModel,
+// each one time and sorted. A deployment in production gives them to the public cubes and views.
+func (s *Snapshot) FileNamesOfDataModel() ([]string, error) {
+	meta, err := cubemeta.Parse(s.DataModel)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var names []string
+	for _, entry := range meta.Cubes {
+		if entry.FileName != "" && !seen[entry.FileName] {
+			seen[entry.FileName] = true
+			names = append(names, entry.FileName)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
 // wholeMeta reads the data model with what only the model export has. A model export that does
 // not read adds nothing, as for Coalesce Quality.
 func (s *Snapshot) wholeMeta() (*cubemeta.Meta, error) {

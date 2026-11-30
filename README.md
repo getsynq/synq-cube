@@ -253,8 +253,8 @@ See [The git repository of the data model](#the-git-repository-of-the-data-model
 | `CUBE_GIT_URL` | `--git-url` | The URL of the git repository that holds the files of the data model, for example `https://github.com/example/analytics` |
 | `CUBE_GIT_BRANCH` | `--git-branch` | The branch of the data model |
 | `CUBE_GIT_COMMIT` | `--git-commit` | The commit of the data model |
-| `CUBE_MODEL_PATH` | `--model-path` | The path of the directory of the data model in the repository. The default is `model`, if the git checkout has that directory. |
-| `CUBE_MODEL_DIR` | `--model-dir` | The local directory of the model files, to find the file of each private cube and view. The default is the directory of `--model-path` in the git checkout. |
+| `CUBE_MODEL_PATH` | `--model-path` | The path of the directory of the data model in the repository. The default is the directory that has the model files of the public cubes and views, else `model` if the git checkout has that directory. |
+| `CUBE_MODEL_DIR` | `--model-dir` | The local directory of the model files, to find the file of each private cube and view. The default is the directory that has the model files of the public cubes and views, else the directory of the model path in the git checkout. |
 | `CUBE_NO_GIT_CONTEXT` | `--no-git-context` | Do not read the git repository from the variables of a CI system and from the git checkout. The variable takes `true` or `false`. |
 
 ### Filters
@@ -382,7 +382,7 @@ The tool takes the repository from the first of these places that names one:
 
 - The tool never sends a user name or a password of a URL. It removes them: `https://user:token@github.com/example/analytics` becomes `https://github.com/example/analytics`. The short SSH form `git@github.com:example/analytics.git` stays as it is.
 - With `--git-url`, the branch and the commit come only from the settings. Without `--git-url`, `--git-branch` and `--git-commit` replace the value of the place that names the repository.
-- `--model-path` is the directory of the data model, from the root of the repository, with `/` between the parts. The file name of a cube in the data model is relative to it. For the root of the repository, set `--model-path .`. If you do not set it and the git checkout has a directory `model`, the tool sends `model`. Else the tool sends no path: the directory is not known.
+- `--model-path` is the directory of the data model, from the root of the repository, with `/` between the parts. The file name of a cube in the data model is relative to it. For the root of the repository, set `--model-path .`. If you do not set it, the tool lists the model files of the git checkout and finds the one directory that has each file that Cube names for the public cubes and views, for example `semantic/cube/model`. If it finds none and the checkout has a directory `model`, the tool sends `model`. Else the tool sends no path: the directory is not known.
 - The tool prints the repository that it sends, with the place that it came from.
 - To send no repository, set `--no-git-context` and no `--git-url`.
 - If the snapshot names no repository, you can name the repository in the settings of the Cube integration in Coalesce Quality.
@@ -662,7 +662,7 @@ A cube, a view or a member with `public: false` is private. A Cube deployment in
 
 ### Files of private cubes and views
 
-The tool reads the `.yml`, `.yaml` and `.js` files of the model directory and finds the file that declares each private cube and view. The model directory is `--model-dir`, or the directory of `--model-path` in the git checkout. The tool reads the files only if the snapshot has a cube or a view with no file name, and it sends only the file names, never the content of a file.
+The tool reads the `.yml`, `.yaml` and `.js` files of the model directory and finds the file that declares each private cube and view. The model directory is `--model-dir`. Else the tool finds it: the one directory of the git checkout, or of the working directory with no checkout, that has each file that Cube names for the public cubes and views. The run summary has the line `Model directory`. The tool reads the files only if the snapshot has a cube or a view with no file name, and it sends only the file names, never the content of a file.
 
 - A file declares a name with `name` in its top level `cubes` or `views` list, also between Jinja statements, or with `cube('name', ...)` or `view('name', ...)`. A name in quotes that the file gives to a macro in that list counts too, for example `{{ subcube(subcube_name='weights') }}`.
 - The tool does not run Jinja, JavaScript or Python. A name that a loop or Python code makes is not found.
