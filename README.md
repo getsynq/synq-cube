@@ -662,7 +662,7 @@ A cube, a view or a member with `public: false` is private. A Cube deployment in
 
 ### Files of private cubes and views
 
-The tool reads the `.yml`, `.yaml` and `.js` files of the model directory and finds the file that declares each private cube and view. The model directory is `--model-dir`. Else the tool finds it: the one directory of the git checkout, or of the working directory with no checkout, that has each file that Cube names for the public cubes and views. The run summary has the line `Model directory`. The tool reads the files only if the snapshot has a cube or a view with no file name, and it sends only the file names, never the content of a file.
+The tool reads the `.yml`, `.yaml` and `.js` files of the model directory and finds the file that declares each private cube and view. The model directory is `--model-dir`. Else the tool finds it: the one directory of the git checkout, or of the working directory with no checkout or with `--no-git-context`, that has each file that Cube names for the public cubes and views. The run summary has the line `Model directory`. The tool reads the files only if the snapshot has a cube or a view with no file name, and it sends only the file names, never the content of a file.
 
 - A file declares a name with `name` in its top level `cubes` or `views` list, also between Jinja statements, or with `cube('name', ...)` or `view('name', ...)`. A name in quotes that the file gives to a macro in that list counts too, for example `{{ subcube(subcube_name='weights') }}`.
 - The tool does not run Jinja, JavaScript or Python. A name that a loop or Python code makes is not found.
