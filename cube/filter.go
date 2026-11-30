@@ -157,6 +157,9 @@ func (f Filter) Apply(snapshot *Snapshot) (*Snapshot, *FilterReport, error) {
 	if len(out.MemberErrors) == 0 {
 		out.MemberErrors = nil
 	}
+	if out.FileNames, err = keepFileNames(&out); err != nil {
+		return nil, nil, err
+	}
 	return &out, report, nil
 }
 

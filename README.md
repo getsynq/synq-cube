@@ -254,6 +254,7 @@ See [The git repository of the data model](#the-git-repository-of-the-data-model
 | `CUBE_GIT_BRANCH` | `--git-branch` | The branch of the data model |
 | `CUBE_GIT_COMMIT` | `--git-commit` | The commit of the data model |
 | `CUBE_MODEL_PATH` | `--model-path` | The path of the directory of the data model in the repository. The default is `model`, if the git checkout has that directory. |
+| `CUBE_MODEL_DIR` | `--model-dir` | The local directory of the model files, to find the file of each private cube and view. The default is the directory of `--model-path` in the git checkout. |
 | `CUBE_NO_GIT_CONTEXT` | `--no-git-context` | Do not read the git repository from the variables of a CI system and from the git checkout. The variable takes `true` or `false`. |
 
 ### Filters
@@ -653,10 +654,22 @@ You can also use `CUBE_API_URL` with `CUBE_API_SECRET` or `CUBE_API_TOKEN` on Cu
 A cube, a view or a member with `public: false` is private. A Cube deployment in production does not return it from `/v1/meta`. A Cube in development mode returns it.
 
 - With Cube Cloud credentials, the tool reads the model export first. For each measure and each dimension that only the model export has, it requests the SQL from `/v1/sql`, as for each other member.
-- Coalesce Quality shows a private cube, view or member with a mark that says that it is private. A private cube or view has no link to its model file, as the model export has no file name.
+- Coalesce Quality shows a private cube, view or member with a mark that says that it is private.
+- The model export gives a private cube or view no file name. The tool reads the model files of the checkout and sends the file of each one (see [Files of private cubes and views](#files-of-private-cubes-and-views)). Coalesce Quality then puts it in the folders of its file and links it to the file in git, as a public one.
 - The run summary counts them in the line `Private, from the Cube Cloud model export only`. The counts of cubes, views and members above that line include them.
 - If Cube Cloud refuses the model export, the tool prints a warning. The snapshot then has only what is public, and the integration in Coalesce Quality says so.
 - With `CUBE_API_SECRET` or `CUBE_API_TOKEN`, Cube does not serve the model export. A snapshot from Cube Core in production has only what is public.
+
+### Files of private cubes and views
+
+The tool reads the `.yml`, `.yaml` and `.js` files of the model directory and finds the file that declares each private cube and view. The model directory is `--model-dir`, or the directory of `--model-path` in the git checkout. The tool reads the files only if the snapshot has a cube or a view with no file name, and it sends only the file names, never the content of a file.
+
+- A file declares a name with `name` in its top level `cubes` or `views` list, also between Jinja statements, or with `cube('name', ...)` or `view('name', ...)`. A name in quotes that the file gives to a macro in that list counts too, for example `{{ subcube(subcube_name='weights') }}`.
+- The tool does not run Jinja, JavaScript or Python. A name that a loop or Python code makes is not found.
+- A name that more than one file declares gets no file.
+- The run summary has the line `Files of the private cubes and views`, and names each cube and view with no file.
+- Run the tool in the checkout of the commit that the deployment runs, so the files are the ones that Cube compiled.
+- With `--input` the tool reads the model files only if `--model-dir` is set.
 - To leave them out, use `--skip-hidden`.
 
 ## Troubleshooting

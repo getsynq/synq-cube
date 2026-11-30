@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +48,7 @@ const (
 	envCubeGitBranch            = "CUBE_GIT_BRANCH"
 	envCubeGitCommit            = "CUBE_GIT_COMMIT"
 	envCubeModelPath            = "CUBE_MODEL_PATH"
+	envCubeModelDir             = "CUBE_MODEL_DIR"
 	envCubeNoGitContext         = "CUBE_NO_GIT_CONTEXT"
 )
 
@@ -65,6 +67,7 @@ const (
 	flagGitBranch            = "git-branch"
 	flagGitCommit            = "git-commit"
 	flagModelPath            = "model-path"
+	flagModelDir             = "model-dir"
 	flagNoGitContext         = "no-git-context"
 )
 
@@ -96,6 +99,7 @@ type uploadFlags struct {
 	gitBranch              string
 	gitCommit              string
 	modelPath              string
+	modelDir               string
 	noGitContext           bool
 	requestTimeout         time.Duration
 	include                []string
@@ -216,6 +220,10 @@ Git repository:
 		"Path of the directory of the data model in the git repository. Use . for the root of the repository. "+
 			"The default is model, if the git checkout has that directory (or $"+
 			envCubeModelPath+")")
+	f.StringVar(&flags.modelDir, flagModelDir, "",
+		"Local directory of the model files, to find the file of each cube and view that the Cube Cloud model export gives no file name. "+
+			"The default is the directory of --model-path in the git checkout. With --input the command reads it only if it is set (or $"+
+			envCubeModelDir+")")
 	f.BoolVar(&flags.noGitContext, flagNoGitContext, false,
 		"Do not read the git repository from the variables of a CI system and from the git checkout (or $"+envCubeNoGitContext+")")
 	f.DurationVar(&flags.requestTimeout, "request-timeout", cube.DefaultRequestTimeout, "Time limit of one request to Cube")
@@ -293,6 +301,10 @@ func runUpload(ctx context.Context, deps Deps, deployment *region.Flags, flags *
 	if err != nil {
 		return err
 	}
+	modelDir, err := newModelDir(ctx, deps, flags, git, fromFile)
+	if err != nil {
+		return err
+	}
 
 	// The two sources of a snapshot. Each fails here for a wrong setting, before the connection
 	// to Coalesce Quality.
@@ -346,6 +358,16 @@ func runUpload(ctx context.Context, deps Deps, deployment *region.Flags, flags *
 		})
 		if err != nil {
 			return fmt.Errorf("cannot read the data model: %w", err)
+		}
+	}
+	// After the filter: a cube or a view that the filter left out gets no file name.
+	if modelDir != "" {
+		fileReport, err := cube.AddFileNames(snapshot, os.DirFS(modelDir))
+		if err != nil {
+			// The snapshot is complete without the file names, so the upload goes on.
+			report.Warnings = append(report.Warnings, fmt.Sprintf("cannot read the model files of %s: %v", modelDir, err))
+		} else {
+			printFileNames(deps, fileReport, modelDir)
 		}
 	}
 	printReport(deps, report, filter, fromFile)
@@ -758,6 +780,57 @@ func newGitSettings(ctx context.Context, deps Deps, flags *uploadFlags, changed 
 		settings.modelPath = &modelPath
 	}
 	return settings, nil
+}
+
+// newModelDir returns the local directory of the model files, or an empty text if the command does
+// not read them. --model-dir wins. Else it is the directory of the model path in the git checkout
+// of the working directory, if the checkout has it. With --input only --model-dir counts.
+func newModelDir(ctx context.Context, deps Deps, flags *uploadFlags, git *gitSettings, fromFile bool) (string, error) {
+	if text := valueOrEnv(flags.modelDir, envCubeModelDir); text != "" {
+		dir := text
+		if !filepath.IsAbs(dir) && deps.WorkDir != "" {
+			dir = filepath.Join(deps.WorkDir, dir)
+		}
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			return "", fmt.Errorf("--%s %s is not a directory", flagModelDir, text)
+		}
+		return dir, nil
+	}
+	if fromFile || git.modelPath == nil {
+		return "", nil
+	}
+	root := gitcontext.CheckoutRoot(ctx, deps.WorkDir)
+	if root == "" {
+		return "", nil
+	}
+	dir := filepath.Join(root, filepath.FromSlash(*git.modelPath))
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return "", nil
+	}
+	return dir, nil
+}
+
+// printFileNames prints how many cubes and views with no file name got their model file.
+func printFileNames(deps Deps, report cube.FileNamesReport, dir string) {
+	if report.Wanted == 0 {
+		return
+	}
+	fmt.Fprintf(deps.Stdout, "Files of the private cubes and views: %d of %d found in %d model files of %s\n",
+		report.Found, report.Wanted, report.ModelFiles, dir)
+	if len(report.NotFound) > 0 {
+		fmt.Fprintf(deps.Stdout, "No model file declares: %s\n", namesOf(report.NotFound))
+	}
+	if len(report.Ambiguous) > 0 {
+		fmt.Fprintf(deps.Stdout, "More than one model file declares: %s\n", namesOf(report.Ambiguous))
+	}
+}
+
+// namesOf joins names for the output, with at most maxPrintedWarnings of them.
+func namesOf(names []string) string {
+	if len(names) <= maxPrintedWarnings {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:maxPrintedWarnings], ", "), len(names)-maxPrintedWarnings)
 }
 
 // applyTo puts the settings on a snapshot from a file. A value of the file stays if no setting

@@ -34,7 +34,7 @@ go vet ./...
 The package `github.com/getsynq/synq-cube/cube` has two callers: this tool and the Coalesce Quality backend. The two callers send the same snapshot.
 
 - Put each change of what a snapshot holds in `cube/`, never in `cmd/`.
-- Keep the exported API of `cube/` stable: `Client`, `NewClient`, `NewStaticTokenSource`, `NewAPISecretTokenSource`, `NewCloudTokenSource`, `Collect`, `Describe`, `Options`, `Report`, `Snapshot`, `GeneratedSQL`, `GeneratedSQLMember`, `MemberError`, `GitContext`, `DataSource`, `DataSourcesFromEnv`, `ParseDataSource`, `Filter`, `Filter.Apply`, `FilterReport`, `LeftOut`, `ErrNothingLeft`, `CollectVariant`, `Variant`, `VariantReport`, `ValidateVariantLabel`, `ErrVariantModelExport`, `cubemeta`, `modelfiles` and `cubetest.NewServer`. If you must change a signature, say so in the pull request.
+- Keep the exported API of `cube/` stable: `Client`, `NewClient`, `NewStaticTokenSource`, `NewAPISecretTokenSource`, `NewCloudTokenSource`, `Collect`, `Describe`, `Options`, `Report`, `Snapshot`, `GeneratedSQL`, `GeneratedSQLMember`, `MemberError`, `GitContext`, `DataSource`, `DataSourcesFromEnv`, `ParseDataSource`, `Filter`, `Filter.Apply`, `FilterReport`, `LeftOut`, `ErrNothingLeft`, `CollectVariant`, `Variant`, `VariantReport`, `ValidateVariantLabel`, `ErrVariantModelExport`, `AddFileNames`, `FileNamesReport`, `cubemeta`, `modelfiles` and `cubetest.NewServer`. If you must change a signature, say so in the pull request.
 - Do not import `github.com/spf13/cobra` or a package under `internal/` from `cube/`.
 - Do not read environment variables in `cube/`. The caller gives each setting as a parameter.
 - Keep the dependencies of `cube/` small: the standard library, `github.com/golang-jwt/jwt/v5`, `golang.org/x/sync` and, in tests, `github.com/stretchr/testify`.
@@ -113,6 +113,8 @@ The model export of Cube Cloud gives a cube or a view no file name. `cube/modelf
 - A file declares a name with the `name` key of an item of a top level `cubes` or `views` list, or with a `cube('name')` or `view('name')` call. A quoted text in a Jinja expression at the indent of the items is a macro argument. A declaration wins over a macro argument.
 - If two files declare one name, the name has no file (`Ambiguous`). Do not choose one of the files.
 - `modelfiles.Directory` finds the directory of the data model: the one directory that has each file name that Cube gives the public cubes and views. If more than one has them, `model` wins. With no file name it finds nothing, as the directory is then a guess.
+- `cube.AddFileNames` puts the files of the cubes and the views with no file name in `Snapshot.FileNames` (the field `file_names` of the message). Collect never sets it. The command calls it after the filter, so a cube that the filter removes gets no file name. `Filter.Apply` keeps only the names that the snapshot still has.
+- The tool sends the file names only, never the content of a model file.
 
 ### The data sources
 
