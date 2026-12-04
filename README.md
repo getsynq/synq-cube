@@ -357,7 +357,8 @@ Cube generates the SQL of a query of many members in one statement. The statemen
 2. A request holds 200 members at most. The tool splits a longer list. Change the limit with `--batch-size`.
 3. If Cube returns an error for a request, one member or more breaks the query. The tool splits the members in two halves and sends one request for each half, down to one member. This finds the members that break the query. Each list that Cube answers is one SQL statement of the snapshot.
 4. The tool sends the members that it found in step 3 in a query without `ungrouped`, and splits that list in the same way. Some measures have SQL only in a query without `ungrouped`.
-5. A member that fails alone in step 4 has no SQL. The snapshot holds it in `memberErrors` with the error text of Cube, and the tool prints one warning.
+5. A multi-stage member can read a dimension that is not part of its grain, for example a rank partitioned by `status`. Cube then generates SQL for the member only in a query that also has that dimension, and its error names the dimension. The tool sends the member again with the dimensions that the error names, first with `"ungrouped": true`, then without it. If the new error names one more dimension, the tool adds it and asks again, three times at most. The statement names only the member, as the dimensions have their own statements.
+6. A member that still fails has no SQL. The snapshot holds it in `memberErrors` with the error text of Cube, and the tool prints one warning. For a multi-stage member, that is the first error, which names the dimensions.
 
 - One member for which Cube generates no SQL does not stop the SQL of the other members.
 - A member gets a query without `ungrouped` only if its ungrouped query failed when it was alone.

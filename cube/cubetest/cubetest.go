@@ -279,6 +279,12 @@ func (s *Server) serveSQL(w http.ResponseWriter, r *http.Request, queryText []by
 		}
 		members = append(members, member)
 	}
+	for _, dimension := range grain {
+		if member, found := s.members[dimension]; !found || member.Kind != "dimension" {
+			writeError(w, http.StatusBadRequest, "'"+dimension+"' not found")
+			return
+		}
+	}
 
 	// The first request that holds a member is the first request of each member of the query.
 	continueWait, unavailable := false, false

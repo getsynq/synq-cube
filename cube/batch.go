@@ -3,7 +3,10 @@ package cube
 import (
 	"context"
 	"errors"
+	"regexp"
+	"slices"
 	"sort"
+	"strings"
 	"sync/atomic"
 
 	"github.com/getsynq/synq-cube/cube/cubemeta"
@@ -76,6 +79,7 @@ func (b *batchCollector) collect(ctx context.Context, batch memberBatch) batchRe
 	var result batchResult
 	if b.noColumns.Load() {
 		b.collectAlone(ctx, batch.kind, batch.names, &result)
+		b.collectGrain(ctx, batch.kind, &result)
 		return result
 	}
 
@@ -103,6 +107,7 @@ func (b *batchCollector) collect(ctx context.Context, batch memberBatch) batchRe
 		noColumn = append(noColumn, grouped.noColumn...)
 	}
 	b.collectAlone(ctx, batch.kind, noColumn, &result)
+	b.collectGrain(ctx, batch.kind, &result)
 
 	// The halves and the members that were collected alone come in another order than the
 	// data model.
@@ -227,12 +232,87 @@ func memberSQL(ctx context.Context, client *Client, kind cubemeta.MemberKind, na
 	return generated, nil
 }
 
-// oneMemberSQL sends one query of one member, a `GET /v1/sql` request. The output column of the
-// member is the key of the member in the `aliasNameToMember` map of the response, as Cube sent
-// it. The name is never built from the name of the member: a cube with `sql_alias` has another
-// prefix. A response that does not name the column is an error (errNoColumn).
+// grainError matches the error of Cube for a multi-stage member that reads dimensions outside the
+// grain of the query. The first group holds the dimensions, separated by ", ".
+var grainError = regexp.MustCompile(`Multi-stage member \S+ reads dimensions? (.+?), which (?:is|are) not part of the grain`)
+
+// maxGrainQueries is the largest count of ungrouped queries of one multi-stage member with the
+// dimensions of its grain. Each error of Cube can name more dimensions.
+const maxGrainQueries = 3
+
+// grainDimensions returns the dimensions that an error of Cube names as the grain that a
+// multi-stage member needs, or nil for another error.
+func grainDimensions(text string) []string {
+	match := grainError.FindStringSubmatch(text)
+	if match == nil {
+		return nil
+	}
+	return strings.Split(match[1], ", ")
+}
+
+// collectGrain asks again for each member of the result whose error names the dimensions of its
+// grain. Cube plans such a multi-stage member only in a query that has those dimensions. The
+// statement then names only the member: the dimensions have their own statements. A member that
+// still has no SQL keeps its first error, as it names the dimensions.
+func (b *batchCollector) collectGrain(ctx context.Context, kind cubemeta.MemberKind, result *batchResult) {
+	kept := result.errors[:0]
+	for _, failed := range result.errors {
+		dimensions := grainDimensions(failed.Error)
+		if len(dimensions) == 0 || ctx.Err() != nil {
+			kept = append(kept, failed)
+			continue
+		}
+		generated := grainSQL(ctx, b.client, kind, failed.Member, dimensions)
+		if generated == nil {
+			kept = append(kept, failed)
+			continue
+		}
+		result.generated = append(result.generated, *generated)
+	}
+	result.errors = kept
+}
+
+// grainSQL asks for the SQL of one multi-stage member with the dimensions of its grain. It sends
+// ungrouped queries while each error of Cube names a dimension that the query does not have. After
+// another error, it sends one query without `ungrouped`. It returns nil if no query gives SQL.
+func grainSQL(ctx context.Context, client *Client, kind cubemeta.MemberKind, name string, dimensions []string) *GeneratedSQL {
+	for range maxGrainQueries {
+		generated, err := memberQuerySQL(ctx, client, kind, name, dimensions, true)
+		if err == nil {
+			return generated
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		more := grainDimensions(errorText(err))
+		more = slices.DeleteFunc(more, func(dimension string) bool { return slices.Contains(dimensions, dimension) })
+		if len(more) == 0 {
+			generated, err = memberQuerySQL(ctx, client, kind, name, dimensions, false)
+			if err != nil {
+				return nil
+			}
+			return generated
+		}
+		dimensions = append(slices.Clone(dimensions), more...)
+	}
+	return nil
+}
+
+// oneMemberSQL sends one query of one member, a `GET /v1/sql` request.
 func oneMemberSQL(ctx context.Context, client *Client, kind cubemeta.MemberKind, name string, ungrouped bool) (*GeneratedSQL, error) {
+	return memberQuerySQL(ctx, client, kind, name, nil, ungrouped)
+}
+
+// memberQuerySQL sends one query of one member and the dimensions of its grain, a `GET /v1/sql`
+// request. The output column of the member is the key of the member in the `aliasNameToMember`
+// map of the response, as Cube sent it. The name is never built from the name of the member: a
+// cube with `sql_alias` has another prefix. A response that does not name the column is an error
+// (errNoColumn).
+func memberQuerySQL(
+	ctx context.Context, client *Client, kind cubemeta.MemberKind, name string, grain []string, ungrouped bool,
+) (*GeneratedSQL, error) {
 	query := newSQLQuery(kind, []string{name})
+	query.Dimensions = append(query.Dimensions, grain...)
 	query.Ungrouped = ungrouped
 	response, err := client.SQL(ctx, query)
 	if err != nil {
