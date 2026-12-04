@@ -300,6 +300,58 @@ func (s *CollectSuite) TestAGroupedOnlyMemberIsCollectedAlone() {
 	}
 }
 
+// Cube plans a multi-stage member that reads a dimension outside its grain only in a query with
+// that dimension. The error of Cube names the dimension, and the collector asks again with it.
+func (s *CollectSuite) TestAMultiStageMemberIsCollectedWithTheDimensionsOfItsGrain() {
+	s.server.GrainDimensions = map[string][]string{"orders.status_revenue_rank": {"orders.status", "orders.status_group"}}
+
+	snapshot, report, err := cube.Collect(s.T().Context(), s.client(), cube.Options{})
+	s.Require().NoError(err)
+
+	s.Zero(report.MemberErrors)
+	s.Empty(snapshot.MemberErrors)
+	s.Equal(254, report.MembersWithSQL)
+	generated, column := s.generated(snapshot, "orders.status_revenue_rank")
+	s.True(generated.Ungrouped)
+	s.Equal("orders__status_revenue_rank", column)
+	// The statement names only the member. The dimensions of the grain have their own statements.
+	s.Equal([]cube.GeneratedSQLMember{{Member: "orders.status_revenue_rank", Column: "orders__status_revenue_rank"}}, generated.Members)
+	statusSQL, _ := s.generated(snapshot, "orders.status")
+	s.Greater(len(statusSQL.Members), 1)
+	s.Len(membersOf(&s.Suite, snapshot), 254)
+
+	// Cube names one missing dimension in each error, so the collector asks until the query has all.
+	var grain [][]string
+	for _, request := range s.server.SQLRequests() {
+		if len(request.GrainDimensions) > 0 {
+			grain = append(grain, request.GrainDimensions)
+		}
+	}
+	s.Equal([][]string{{"orders.status"}, {"orders.status", "orders.status_group"}}, grain)
+}
+
+// If the query with the dimensions of the grain fails too, the member keeps the first error of
+// Cube, as it says which dimensions the member needs.
+func (s *CollectSuite) TestAMultiStageMemberThatStillFailsKeepsTheErrorOfCube() {
+	s.server.GrainDimensions = map[string][]string{"orders.status_revenue_rank": {"orders.no_such_dimension"}}
+
+	snapshot, report, err := cube.Collect(s.T().Context(), s.client(), cube.Options{})
+	s.Require().NoError(err)
+
+	s.Equal(1, report.MemberErrors)
+	s.Require().Len(snapshot.MemberErrors, 1)
+	s.Equal("orders.status_revenue_rank", snapshot.MemberErrors[0].Member)
+	s.Contains(snapshot.MemberErrors[0].Error, "reads dimension orders.no_such_dimension, which is not part of the grain")
+	// One query with the dimension, ungrouped, and one without `ungrouped`.
+	var grain int
+	for _, request := range s.server.SQLRequests() {
+		if len(request.GrainDimensions) > 0 {
+			grain++
+		}
+	}
+	s.Equal(2, grain)
+}
+
 func (s *CollectSuite) TestAMemberWithNoColumnInTheResponseIsCollectedAlone() {
 	s.server.NoAliasMembers = map[string]bool{"orders.revenue": true}
 
