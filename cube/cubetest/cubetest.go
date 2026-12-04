@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -64,6 +65,10 @@ type Server struct {
 	ErrorMembers map[string]string
 	// GroupedOnlyMembers lists members for which only a query without `ungrouped` compiles.
 	GroupedOnlyMembers map[string]bool
+	// GrainDimensions gives the dimensions that a multi-stage member reads outside its grain. A
+	// query of the member compiles only if it has each of them. Else the error of Cube names the
+	// first one that the query does not have. A query of such a member alone can add dimensions.
+	GrainDimensions map[string][]string
 	// NoAliasMembers lists members that are not in `aliasNameToMember` of the response of a
 	// query of many members. The response of a query of the member alone has it.
 	NoAliasMembers map[string]bool
@@ -133,6 +138,8 @@ type SQLRequest struct {
 	Method string
 	// Members holds the measures or the dimensions of the query.
 	Members []string
+	// GrainDimensions holds the dimensions that a query of one multi-stage member adds.
+	GrainDimensions []string
 	// Ungrouped is the `ungrouped` property of the query.
 	Ungrouped bool
 }
@@ -235,20 +242,28 @@ func (s *Server) serveSQL(w http.ResponseWriter, r *http.Request, queryText []by
 		writeError(w, http.StatusBadRequest, "Query param is required")
 		return
 	}
-	if len(query.Measures) > 0 && len(query.Dimensions) > 0 {
-		writeError(w, http.StatusBadRequest, "the fake takes a query of measures or a query of dimensions")
-		return
-	}
 	names, wantKind := query.Dimensions, "dimension"
-	if len(query.Measures) > 0 {
+	var grain []string
+	switch {
+	case len(query.Measures) > 0 && len(query.Dimensions) > 0:
+		// A multi-stage measure with the dimensions of its grain.
+		names, wantKind, grain = query.Measures, "measure", query.Dimensions
+	case len(query.Measures) > 0:
 		names, wantKind = query.Measures, "measure"
+	case len(query.Dimensions) > 1 && s.GrainDimensions[query.Dimensions[0]] != nil:
+		// A multi-stage dimension with the dimensions of its grain.
+		names, grain = query.Dimensions[:1], query.Dimensions[1:]
 	}
 	if len(names) == 0 || query.Limit != 1 {
 		writeError(w, http.StatusBadRequest, "the fake takes a query of one member or more with limit 1")
 		return
 	}
+	if len(grain) > 0 && (len(names) > 1 || s.GrainDimensions[names[0]] == nil) {
+		writeError(w, http.StatusBadRequest, "the fake takes a query of measures or a query of dimensions")
+		return
+	}
 	s.mu.Lock()
-	s.queries = append(s.queries, SQLRequest{Method: r.Method, Members: names, Ungrouped: query.Ungrouped})
+	s.queries = append(s.queries, SQLRequest{Method: r.Method, Members: names, GrainDimensions: grain, Ungrouped: query.Ungrouped})
 	s.mu.Unlock()
 
 	members := make([]Member, 0, len(names))
@@ -263,6 +278,12 @@ func (s *Server) serveSQL(w http.ResponseWriter, r *http.Request, queryText []by
 			return
 		}
 		members = append(members, member)
+	}
+	for _, dimension := range grain {
+		if member, found := s.members[dimension]; !found || member.Kind != "dimension" {
+			writeError(w, http.StatusBadRequest, "'"+dimension+"' not found")
+			return
+		}
 	}
 
 	// The first request that holds a member is the first request of each member of the query.
@@ -287,6 +308,16 @@ func (s *Server) serveSQL(w http.ResponseWriter, r *http.Request, queryText []by
 		if text, broken := s.ErrorMembers[name]; broken {
 			writeError(w, http.StatusBadRequest, text)
 			return
+		}
+	}
+	for _, name := range names {
+		for _, dimension := range s.GrainDimensions[name] {
+			if !slices.Contains(grain, dimension) {
+				writeError(w, http.StatusBadRequest, "Error: Multi-stage member "+name+" reads dimension "+dimension+
+					", which is not part of the grain it is computed at (no dimensions). Adding it to `grain.include` of "+name+
+					" computes the member at ("+dimension+"), and its value depends on that grain. Otherwise remove it from the member's sql.")
+				return
+			}
 		}
 	}
 	for _, name := range names {
@@ -318,6 +349,9 @@ func (s *Server) serveSQL(w http.ResponseWriter, r *http.Request, queryText []by
 			if len(members) == 1 || !s.NoAliasMembers[member.Member] {
 				aliases[Alias(member.Member)] = member.Member
 			}
+		}
+		for _, dimension := range grain {
+			aliases[Alias(dimension)] = dimension
 		}
 		sql["aliasNameToMember"] = aliases
 	}

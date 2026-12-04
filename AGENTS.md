@@ -60,7 +60,16 @@ The package `github.com/getsynq/synq-cube/cube` has two callers: this tool and t
 - Each member of an entry has its `Column`: the key of the member in `sql.aliasNameToMember` of the response, as Cube sent it. Do not build the column from the name of the member: a cube with `sql_alias` has another prefix. A member that has no column in a statement of many members is collected alone. If that response names no column, the member goes to `MemberErrors` (`errNoColumn`).
 - `Snapshot.CollectedAt` is the time before the first request to Cube.
 - Do not send a query of many members without `ungrouped` for a member whose ungrouped query did not fail when it was alone. A grouped query can read a pre-aggregation table, and then the member has no lineage to the tables of its cube.
-- A member is alone in two requests at most: one ungrouped and one without `ungrouped`. Keep the count of requests low: Cube generates SQL in one process.
+- A member is alone in two requests at most: one ungrouped and one without `ungrouped`. Keep the count of requests low: Cube generates SQL in one process. The one exception is a multi-stage member whose error names the dimensions of its grain (§ Multi-stage members).
+
+#### Multi-stage members
+
+Cube plans a multi-stage member that reads a dimension outside its grain only in a query with that dimension. The error of Cube names the dimensions (`grainError` in `cube/batch.go`). `collectGrain` sends the member again with them.
+
+- It sends ungrouped queries while each error names a dimension that the query does not have, `maxGrainQueries` at most. After another error it sends one query without `ungrouped`.
+- The statement names only the member, also if the response names the dimensions. The dimensions have their own statements, and a member is never in two entries.
+- A member that still fails keeps the first error, as it names the dimensions. Coalesce Quality reads that text to say which dimensions the member needs.
+- If Cube changes the text of the error, `grainError` finds nothing and the member keeps its error. `cubetest.Server.GrainDimensions` writes the text of Cube; change the two together.
 - `BatchSize: 1` gives one `GET /v1/sql` request for each member. `TestBatchSizeOneSendsOneRequestForEachMember` asserts it.
 - A query of many members is a `POST /v1/sql` request (`Client.SQLOfMembers`), as a URL has a length limit. A query of one member is a `GET /v1/sql` request (`Client.SQL`).
 - `cubetest.Server` answers a query of many members. Use `ErrorMembers`, `GroupedOnlyMembers`, `NoAliasMembers`, `NoAliases`, `NoPostSQL` and `MaxURLLength` to test a failure, and `SQLRequests` to assert the requests.
