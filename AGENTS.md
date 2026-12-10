@@ -115,7 +115,7 @@ A Cube deployment can compile another data model for each security context (`con
 
 ### The model files
 
-The model export of Cube Cloud gives a cube or a view no file name. `cube/modelfiles` finds the model file that declares each name. Coalesce Quality uses the same package on the files of a git integration, so the two find the same file.
+An older model export of Cube Cloud gives a cube or a view no file name. A newer one has `file_name`, and `ModelExport.AddTo` gives it as `fileName` of `/v1/meta`. A cube or a view with a file name from Cube needs no model file. For each other name, `cube/modelfiles` finds the model file that declares it. Coalesce Quality uses the same package on the files of a git integration, so the two find the same file.
 
 - `modelfiles.Read` takes an `fs.FS` whose root is the directory of the data model. A path in it is then the file name that Cube gives. `FromContents` takes files that the caller already read.
 - The package reads the text of `.yml`, `.yaml` and `.js` files. It does not render Jinja, and it does not run JavaScript or Python. Do not add a template engine: a data model can call the Python of `globals.py`.

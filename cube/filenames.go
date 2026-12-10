@@ -23,8 +23,8 @@ type FileNamesReport struct {
 }
 
 // AddFileNames finds the model file of each cube and view of the snapshot that has no file name,
-// and puts it in Snapshot.FileNames. These are the cubes and the views that only the model export
-// has, as the model export gives no file name. The root of fsys is the directory of the data model
+// and puts it in Snapshot.FileNames. These are the cubes and the views that only a model export
+// with no `file_name` has: Cube Cloud adds `file_name` to the model export in a later release. The root of fsys is the directory of the data model
 // (the directory of Snapshot.ModelPath), so a path in it is the file name that Cube gives.
 //
 // The files are read with package modelfiles. A cube or a view that no file declares, or that more
