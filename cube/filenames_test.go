@@ -96,3 +96,21 @@ func TestAFilterKeepsTheFileNamesOfWhatStays(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, snapshot.FileNames, kept.FileNames, "a filter that keeps the model export keeps the file names")
 }
+
+// A model export with `file_name` gives each private cube and view its file, so AddFileNames reads
+// no file.
+func TestAddFileNamesReadsNoFileWhenTheModelExportHasTheFileNames(t *testing.T) {
+	snapshot := privateSnapshot()
+	snapshot.ModelExport = []byte(`{"data": [
+		{"type": "cube", "name": "product_snapshots", "public": false, "file_name": "cubes/products.yml"},
+		{"type": "view", "name": "events_internal", "public": false, "file_name": "views/customer_360.yml"}
+	]}`)
+	names, err := snapshot.NamesWithoutFile()
+	require.NoError(t, err)
+	require.Empty(t, names)
+
+	report, err := cube.AddFileNames(snapshot, fstest.MapFS{"broken.yml": {Mode: 0o200}})
+	require.NoError(t, err)
+	require.Nil(t, snapshot.FileNames)
+	require.Equal(t, cube.FileNamesReport{}, report)
+}
