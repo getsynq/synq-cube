@@ -656,7 +656,7 @@ A cube, a view or a member with `public: false` is private. A Cube deployment in
 
 - With Cube Cloud credentials, the tool reads the model export first. For each measure and each dimension that only the model export has, it requests the SQL from `/v1/sql`, as for each other member.
 - Coalesce Quality shows a private cube, view or member with a mark that says that it is private.
-- The model export gives a private cube or view no file name. The tool reads the model files of the checkout and sends the file of each one (see [Files of private cubes and views](#files-of-private-cubes-and-views)). Coalesce Quality then puts it in the folders of its file and links it to the file in git, as a public one.
+- A model export of an older Cube Cloud release gives a private cube or view no file name. A newer model export has the file name, and the tool sends it. For a cube or a view with no file name, the tool reads the model files of the checkout and sends the file of each one (see [Files of private cubes and views](#files-of-private-cubes-and-views)). Coalesce Quality then puts it in the folders of its file and links it to the file in git, as a public one.
 - The run summary counts them in the line `Private, from the Cube Cloud model export only`. The counts of cubes, views and members above that line include them.
 - If Cube Cloud refuses the model export, the tool prints a warning. The snapshot then has only what is public, and the integration in Coalesce Quality says so.
 - With `CUBE_API_SECRET` or `CUBE_API_TOKEN`, Cube does not serve the model export. A snapshot from Cube Core in production has only what is public.

@@ -266,3 +266,27 @@ func (s *ModelExportSuite) TestTheSampleExportGivesTheNamesOfTheWholeDataModel()
 	}
 	s.Equal(names(whole), names(meta))
 }
+
+// Cube Cloud adds `file_name` to each cube and view of the model export: the path of the model
+// file, relative to the directory of the data model, as `fileName` of `/v1/meta`.
+func (s *ModelExportSuite) TestTheFileNameOfTheExportIsTheFileNameOfMeta() {
+	meta, _, merged := s.add(publicOrders, `{"data": [
+		{"type": "cube", "name": "orders", "title": "Orders", "file_name": "cubes/other.yml",
+		 "measures": [{"name": "revenue", "public": false}]},
+		{"type": "cube", "name": "internal", "public": false, "file_name": "cubes/internal.yml"},
+		{"type": "view", "name": "internal_view", "public": false, "file_name": "views/internal.yml"},
+		{"type": "cube", "name": "generated", "public": false}
+	]}`)
+	files := map[string]string{}
+	for _, c := range meta.Cubes {
+		files[c.Name] = c.FileName
+	}
+	s.Equal(map[string]string{
+		// `/v1/meta` stays the source of a cube that it has.
+		"orders":        "cubes/orders.yml",
+		"internal":      "cubes/internal.yml",
+		"internal_view": "views/internal.yml",
+		"generated":     "",
+	}, files)
+	s.NotContains(string(merged), `"file_name"`)
+}

@@ -167,8 +167,7 @@ func (p *ExportOnly) Members() int {
 // export. It skips a cube or a view that has all its members in meta.
 //
 // The response of `/v1/meta` is the source of each cube, view and member that it has: only it has
-// the model file, the format of a member and `aliasMember`. So the export never replaces an entry
-// of meta.
+// the format of a member and `aliasMember`. So the export never replaces an entry of meta.
 func (e *ModelExport) OnlyInExport(meta *Meta) []*ExportOnly {
 	known := make(map[string]map[string]bool, len(meta.Cubes))
 	for _, c := range meta.Cubes {
@@ -288,6 +287,12 @@ func (e *ExportEntity) metaEntry(members map[string][]json.RawMessage, whole boo
 	if whole {
 		for key, value := range e.Properties {
 			entry[key] = value
+		}
+		// The model file of the export, relative to the directory of the data model, is
+		// `fileName` of `/v1/meta`.
+		if file, found := entry["file_name"]; found {
+			entry["fileName"] = file
+			delete(entry, "file_name")
 		}
 		// The folders of the export have their folders in them, as `nestedFolders` of `/v1/meta`.
 		if folders, found := entry["folders"]; found {
